@@ -71,6 +71,12 @@ input[type=range]{width:100%;height:44px;accent-color:var(--plum);margin:0;displ
 /* one hair */
 .back{display:inline-block;padding:14px 0;font-size:15px}
 .item{display:grid;gap:22px;padding-bottom:40px}
+.pic iframe{width:100%;height:100%;border:0;display:block;background:#000}
+.thumbs{display:flex;gap:8px;margin-top:8px}
+.thumbs button{width:64px;height:72px;padding:0;border:2px solid transparent;border-radius:8px;overflow:hidden;background:var(--rose);color:var(--plum);font-weight:700;font-size:14px}
+.thumbs button[aria-pressed=true]{border-color:var(--plum)}
+.thumbs img{width:100%;height:100%;object-fit:cover;display:block}
+.waitlist{border-top:2px solid var(--rose);margin-top:18px;padding-top:16px}
 .item h1,.page h1{font-size:34px}
 .item .price{font:700 26px/1 var(--head);margin:12px 0}
 dl{display:grid;grid-template-columns:auto 1fr;gap:7px 18px;margin:16px 0}
@@ -164,7 +170,7 @@ const store = {
   get(k, or) { try { return JSON.parse(localStorage.getItem('luxe_' + k)) ?? or; } catch (e) { return or; } },
   set(k, v) { try { localStorage.setItem('luxe_' + k, JSON.stringify(v)); } catch (e) { /* private browsing: works without saving */ } },
 };
-let shop = store.get('shop', null), bag = store.get('bag', {}), me = store.get('me', {}), orders = store.get('orders', []);
+let shop = store.get('shop', null), bag = store.get('bag', {}), me = store.get('me', {}), orders = store.get('orders', []), asked = store.get('asked', []);
 let fresh = false, failed = '', noteTimer, order = null, sending = { body: '', key: '' };
 const pick = { type: 'All', texture: '', length: 0, sort: 'new' };
 
@@ -179,7 +185,7 @@ async function api(action, ...args) {
   return res.result;
 }
 async function loadShop() {
-  try { shop = await api('shop'); store.set('shop', shop); fresh = true; failed = ''; }
+  try { shop = await api('shop'); store.set('shop', shop); asked = asked.filter(id => { const p = find(id); return p && !p.left; }); store.set('asked', asked); fresh = true; failed = ''; }
   catch (e) { failed = e.message; }
 }
 function note(...kids) {
@@ -258,6 +264,39 @@ function shopPage() {
 }
 
 // ---------- one hair ----------
+/** Photos and the video. The video only loads when it is tapped, to save data. */
+function gallery(p) {
+  const photos = p.photos && p.photos.length ? p.photos : [p.photo], plays = p.video.startsWith('https://drive.google.com/'), main = el('div'), thumbs = el('div', { className: 'thumbs' });
+  const show = at => {
+    main.replaceChildren(at === 'video' ? el('div', { className: 'pic' }, el('iframe', { src: p.video, title: 'Video of ' + p.name, allow: 'autoplay; fullscreen', allowFullscreen: true })) : photo({ name: p.name, photo: photos[at] }));
+    thumbs.replaceChildren(...photos.map((u, i) => el('button', { type: 'button', attrs: { 'aria-label': 'Photo ' + (i + 1), 'aria-pressed': at === i }, onclick: () => show(i) }, el('img', { src: u, alt: '' }))),
+      plays ? el('button', { type: 'button', textContent: 'Video', attrs: { 'aria-pressed': at === 'video' }, onclick: () => show('video') }) : '');
+  };
+  show(0);
+  return el('div', {}, main, photos.length > 1 || plays ? thumbs : null,
+    p.video && !plays ? el('a', { className: 'other wide', href: p.video, target: '_blank', rel: 'noopener', textContent: 'Watch the video' }) : null);
+}
+/** For hair that has sold out. */
+function waitForm(p) {
+  if (asked.includes(p.id)) return el('p', { className: 'waitlist', textContent: 'You are on the list. We will message you on WhatsApp when it is back.' });
+  const error = el('p', { className: 'error', attrs: { role: 'alert' } }), go = el('button', { className: 'main wide', textContent: 'Tell me when it is back' });
+  const form = el('form', { className: 'waitlist', onsubmit: async e => {
+    e.preventDefault(); const f = Object.fromEntries(new FormData(form));
+    go.disabled = true; go.textContent = 'Please wait…'; error.textContent = '';
+    try {
+      await api('askRestock', p.id, f.name, f.phone);
+      asked = [p.id, ...asked].slice(0, 50); store.set('asked', asked);
+      me = { ...me, name: f.name, phone: f.phone }; store.set('me', me);
+      form.replaceWith(waitForm(p));
+    } catch (err) {
+      if (err.refresh) { await loadShop(); show(false); note(err.message); return; }
+      error.textContent = err.message; go.disabled = false; go.textContent = 'Tell me when it is back';
+    }
+  } }, el('p', { textContent: 'Want this one? Leave your number and we will send you one WhatsApp message when it is back.' }),
+    el('label', {}, 'Your name', el('input', { className: 'field', name: 'name', required: true, maxLength: 60, autocomplete: 'name', value: me.name || '' })),
+    el('label', {}, 'WhatsApp number', el('input', { className: 'field', name: 'phone', type: 'tel', required: true, maxLength: 20, autocomplete: 'tel', value: me.phone || '' })), error, go);
+  return form;
+}
 function stepper(value, max, change) {
   const out = el('output', { textContent: value }), b = (t, d, label) => el('button', { type: 'button', textContent: t, attrs: { 'aria-label': label }, onclick: () => { value += d; out.textContent = value; set(); change(value); } });
   const less = b('−', -1, 'One less'), more = b('+', 1, 'One more');
@@ -267,20 +306,20 @@ function stepper(value, max, change) {
 }
 function hairPage(id) {
   const p = find(id);
+  if (!p && !fresh && !failed) return [el('div', { className: 'wrap narrow page' }, el('h1', { tabIndex: -1, textContent: 'Opening…' }))]; // This phone's saved copy may be old
   if (!p) return messagePage('This hair is no longer for sale', 'See what else is in stock.', el('a', { className: 'main', href: '#/', textContent: 'See all hair' }));
   const room = p.left - (bag[id] || 0); let qty = 1;
   const others = shop.products.filter(x => x.category === p.category && x.texture === p.texture).sort((a, b) => a.length - b.length);
   const spec = [['Length', p.length + ' inches'], ['Colour', p.colour], ['Lace', p.lace], [p.category === 'Bundle' ? 'Weight' : 'Density', p.density]].filter(s => s[1]);
   const add = el('button', { className: 'main', textContent: 'Add to bag', onclick: () => { bag[id] = (bag[id] || 0) + qty; saveBag(); note('Added to your bag. ', el('a', { href: '#/bag', textContent: 'Go to bag' })); show(false); } });
-  return [el('div', { className: 'wrap' }, el('a', { className: 'back', href: '#/', textContent: 'Back to all hair' }), el('div', { className: 'item' }, el('div', {}, photo(p)),
+  return [el('div', { className: 'wrap' }, el('a', { className: 'back', href: '#/', textContent: 'Back to all hair' }), el('div', { className: 'item' }, gallery(p),
     el('div', {}, el('h1', { tabIndex: -1, textContent: p.name }), el('p', { className: 'price', textContent: naira(p.price) + (p.category === 'Bundle' ? ' per bundle' : '') }), stockTag(p),
       p.about && p.left ? el('p', { textContent: p.about }) : null,
       others.length > 1 ? el('div', { className: 'pills' }, ...others.map(o => el('a', { className: 'pill', href: '#/hair/' + o.id, textContent: o.length + '"' + (others.filter(x => x.length === o.length).length > 1 ? ' ' + o.colour : ''), attrs: { 'aria-current': o.id === id, 'aria-label': o.name } }))) : null,
       el('dl', {}, ...spec.flatMap(([a, b]) => [el('dt', { textContent: a }), el('dd', { textContent: b })])),
       !p.left ? null : room > 0 ? el('div', { className: 'buy' }, stepper(1, room, v => { qty = v; }), add) : el('p', { className: 'tag warn', textContent: 'All we have left is already in your bag.' }),
       bag[id] ? el('a', { className: 'main wide', href: '#/bag', textContent: 'Go to bag' }) : null,
-      waLink(p.left ? 'Ask about this hair' : 'Tell me when it is back', 'Hi, ' + (p.left ? 'I have a question about ' : 'please tell me when this is back in stock: ') + p.name + ' (' + p.id + ').'),
-      p.video ? el('a', { className: 'other wide', href: p.video, target: '_blank', rel: 'noopener', textContent: 'Watch the video' }) : null,
+      p.left ? waLink('Ask about this hair', 'Hi, I have a question about ' + p.name + ' (' + p.id + ').') : waitForm(p),
       el('div', { className: 'measure' }, el('div', { innerHTML: drawing(Math.min(Math.max(p.length, 8), 32), p.texture, false) }), el('p', {}, el('b', { textContent: p.length + ' inches' }), ' reaches ' + reach(p.length) + (p.texture === 'Bone Straight' ? '.' : '. Curls and waves sit a little shorter than straight hair.'))))))];
 }
 
@@ -449,7 +488,7 @@ async function start() {
   const before = JSON.stringify(shop);
   await loadShop();
   const typing = document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
-  if (!shop || (JSON.stringify(shop) !== before && !typing && !location.hash.startsWith('#/order/'))) show(false);
+  if (!shop || /^#\/hair\//.test(location.hash) && !document.querySelector('.item') || (JSON.stringify(shop) !== before && !typing && !location.hash.startsWith('#/order/'))) show(false);
 }
 start();
 </script>
