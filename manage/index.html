@@ -45,7 +45,19 @@ nav button[aria-current=page]{background:#F1E4EE;color:var(--plum)}
 #note{position:fixed;left:16px;right:16px;bottom:82px;max-width:608px;margin:auto;background:var(--ink);color:#fff;border-radius:12px;padding:13px 16px}
 #note.bad{background:var(--bad);color:#fff}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin:0}
-#preview{width:120px;height:120px;object-fit:cover;border-radius:12px;margin-top:10px}
+a.button,label.button{display:flex;align-items:center;justify-content:center;text-align:center;border-radius:10px;border:1px solid var(--line);background:#fff;color:var(--ink);font-size:16px;padding:11px 14px;min-height:44px;text-decoration:none;cursor:pointer}
+label.button{margin-top:10px;border-color:var(--plum);color:var(--plum);font-weight:600}
+.file input{position:absolute;opacity:0;width:1px;height:1px;min-height:0;padding:0}
+.file:focus-within{outline:3px solid #C58BB8;outline-offset:1px}
+#photos{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:10px}
+#photos:empty{display:none}
+#photos div{display:grid;gap:4px;align-content:start}
+#photos img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;background:var(--line)}
+#photos button{padding:4px 2px;font-size:13px;min-height:44px}
+#photos span{font-size:13px;color:var(--good);font-weight:600;text-align:center;min-height:44px;display:grid;place-items:center}
+#video video{width:100%;max-height:260px;border-radius:10px;background:#000;margin-top:10px;display:block}
+.person{display:flex;align-items:center;gap:8px;border-top:1px solid var(--line);padding:8px 0;margin-top:8px}
+.person>span{flex:1;min-width:0;overflow-wrap:anywhere}
 </style>
 </head>
 <body>
@@ -64,29 +76,34 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin:0}
   <main>
     <section id="tab-orders"></section>
     <section id="tab-products" hidden>
-      <div class="row" style="margin-top:16px"><button class="main" id="openAdd">Add new hair</button></div>
-      <form id="addForm" class="card" style="margin-top:12px" hidden>
-        <div class="row" style="margin-top:0">
-          <label>Type<select name="category" id="category"></select></label>
+      <div id="waiting"></div>
+      <div class="row" style="margin-top:16px"><button class="main" id="openAdd">Add new hair</button><a class="button" href="../" target="_blank" rel="noopener">See my shop</a></div>
+      <form id="hairForm" class="card" style="margin-top:12px" hidden>
+        <h2 id="formTitle" style="margin-top:0">Add new hair</h2>
+        <p class="small" style="margin:0">Photos, up to 4. The first one is the main photo.</p>
+        <div id="photos"></div>
+        <label class="button file">Add photos<input id="photo" type="file" accept="image/*" multiple></label>
+        <p class="small" style="margin:18px 0 0">Video (optional)</p>
+        <div id="video"></div>
+        <label class="button file" id="videoButton">Add a video<input id="videoFile" type="file" accept="video/*"></label>
+        <label>Or paste a TikTok, Instagram or YouTube link<input id="videoLink" type="url" placeholder="https://" maxlength="400"></label>
+        <div class="row">
+          <label id="categoryBox">Type<select name="category" id="category"></select></label>
           <label>Texture<select name="texture" id="texture"></select></label>
-        </div>
-        <div class="row">
           <label>Length (inches)<input name="length" inputmode="numeric" required></label>
-          <label>Colour<input name="colour" placeholder="Natural Black" maxlength="30"></label>
         </div>
         <div class="row">
+          <label>Colour<input name="colour" placeholder="Natural Black" maxlength="30"></label>
           <label>Lace (wigs only)<input name="lace" placeholder="5x5 Closure" maxlength="30"></label>
           <label>Density or grams<input name="density" placeholder="250% or 100g" maxlength="20"></label>
         </div>
         <div class="row">
           <label>Cost price (₦)<input name="cost" inputmode="numeric" required></label>
-          <label>Selling price (₦)<input name="price" inputmode="numeric" required></label>
-          <label>Stock<input name="stock" inputmode="numeric" required></label>
+          <label class="newOnly">Selling price (₦)<input name="price" inputmode="numeric" required></label>
+          <label class="newOnly">Stock<input name="stock" inputmode="numeric" required></label>
         </div>
         <label>Short description<textarea name="desc" rows="2" maxlength="300"></textarea></label>
-        <label>Photo<input id="photo" type="file" accept="image/*" required></label>
-        <img id="preview" alt="Chosen photo" hidden>
-        <div class="row"><button type="button" id="closeAdd">Close</button><button class="main" id="saveAdd">Add to shop</button></div>
+        <div class="row"><button type="button" id="closeForm">Close</button><button class="main" id="saveHair">Add to shop</button></div>
       </form>
       <label>Find a product<input id="search" type="search" placeholder="Body wave, 20, WIG-004"></label>
       <div id="products" style="margin-top:14px"></div>
@@ -111,7 +128,7 @@ const API_URL = 'https://script.google.com/macros/s/AKfycbzQ8yAOKbb164QJMbfmXpsY
 const $ = id => document.getElementById(id);
 const naira = n => '₦' + Number(n || 0).toLocaleString('en-NG');
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k !== null)); return e; };
-let pin = localStorage.getItem('shopPin') || '', data = null, photo = null, addKey = '', noteTimer;
+let pin = localStorage.getItem('shopPin') || '', data = null, noteTimer;
 
 async function api(action, ...args) {
   if (!API_URL) throw new Error('This page is not connected to a shop yet.');
@@ -176,8 +193,8 @@ function draw() {
     ['Finished', o.filter(x => !active(x) && x.payment !== 'Pending' && !(x.payment === 'Expired' && x.saysPaid)).slice(0, 20)],
   ].filter(g => g[1].length);
   $('tab-orders').replaceChildren(...(groups.length ? groups.flatMap(([t, list]) => [el('h2', { textContent: t + ' (' + list.length + ')' }), ...list.map(orderCard)])
-    : [el('p', { className: 'small', textContent: 'No orders yet. They appear here as customers confirm them on WhatsApp.' })]));
-  drawProducts();
+    : [el('p', { className: 'small', textContent: 'No orders yet. They appear here as customers place them on your website.' })]));
+  drawWaiting(); drawProducts();
 }
 
 function orderCard(o) {
@@ -216,6 +233,19 @@ function riderForm(card, row, o) {
   row.hidden = true; card.append(form); name.focus();
 }
 
+// ---------- people waiting for hair ----------
+function drawWaiting() {
+  const groups = {};
+  for (const w of data.waiting) (groups[w.want] ||= []).push(w);
+  const list = Object.values(groups).sort((a, b) => b[0].back - a[0].back || b.length - a.length);
+  $('waiting').replaceChildren(...(list.length ? [el('h2', { textContent: 'Waiting for hair (' + data.waiting.length + ')' }), ...list.map(g => el('article', { className: 'card' },
+    el('b', { textContent: g[0].hair }),
+    el('p', { className: 'state ' + (g[0].back ? 'good' : 'warn'), textContent: g[0].back ? 'In stock now. Message them, then tap Done.' : g.length + (g.length === 1 ? ' person wants' : ' people want') + ' this. Still sold out.' }),
+    ...(g[0].back ? g.map(w => el('div', { className: 'person' }, el('span', { textContent: w.name }),
+      el('a', { className: 'button', href: 'https://wa.me/' + w.phone + '?text=' + encodeURIComponent(w.text), target: '_blank', rel: 'noopener', textContent: 'Message' }),
+      el('button', { textContent: 'Done', onclick: e => act(e.target, 'Taken off the list', 'restockTold', w.id) }))) : [])))] : []));
+}
+
 // ---------- products ----------
 $('search').oninput = drawProducts;
 function drawProducts() {
@@ -231,24 +261,57 @@ function productCard(p) {
   const form = el('form', { hidden: true, onsubmit: e => { e.preventDefault(); act(save, 'Saved', 'saveStock', p.id, stock.value, price.value, show.checked); } },
     el('div', { className: 'row' }, el('label', {}, 'Stock', stock), el('label', {}, 'Price (₦)', price)),
     el('label', { className: 'check' }, show, 'Show to customers'), save);
-  const edit = el('button', { textContent: 'Change stock or price', onclick: () => { form.hidden = false; edit.hidden = true; stock.focus(); } });
+  const edit = el('button', { textContent: 'Stock or price', onclick: () => { form.hidden = false; edit.hidden = true; stock.focus(); } });
   return el('article', { className: 'card' },
     el('div', { className: 'product' }, el('img', { src: p.photo, alt: '', loading: 'lazy' }),
       el('div', {}, el('div', { className: 'top' }, el('b', { textContent: p.name }), el('span', { className: 'money', textContent: naira(p.price) })),
         el('div', { className: 'small', textContent: p.id + (p.held ? ', ' + p.held + ' reserved' : '') }),
         el('div', { className: 'state ' + (left <= 0 ? 'bad' : left <= p.low ? 'warn' : 'good'), textContent: (left <= 0 ? 'Sold out' : left + ' available') + (p.show ? '' : ', hidden') }))),
-    el('div', { className: 'row' }, edit), form);
+    el('div', { className: 'row' }, edit, el('button', { textContent: 'Edit details', onclick: () => openForm(p) }), el('button', { textContent: 'Copy to new length', onclick: () => openForm(p, true) })), form);
 }
 
-// ---------- add new hair ----------
-$('openAdd').onclick = () => { $('addForm').hidden = false; $('openAdd').hidden = true; addKey = crypto.randomUUID(); };
-$('closeAdd').onclick = closeAdd;
-function closeAdd() { $('addForm').reset(); $('addForm').hidden = true; $('openAdd').hidden = false; $('preview').hidden = true; photo = null; }
+// ---------- add or edit hair ----------
+const MAX_PHOTOS = 4, MB = 1024 * 1024;
+let editing = null, formKey = '', photos = [], video = null; // photos: {url} or {data}. video: {url} already in the shop, or {file}
+
+/** Nothing: new hair. A product: edit it. A product and copy: new hair that starts with its details. */
+function openForm(p, copy) {
+  const f = k => $('hairForm').elements.namedItem(k); // .length would be the number of fields
+  $('hairForm').reset();
+  editing = p && !copy ? p : null; formKey = crypto.randomUUID();
+  photos = p ? p.photos.map(url => ({ url })) : [];
+  const hosted = p && p.video.includes('drive.google.com');
+  video = hosted ? { url: p.video } : null;
+  $('videoLink').value = p && !hosted ? p.video : '';
+  if (p) for (const k of ['category', 'texture', 'length', 'colour', 'lace', 'density', 'cost', 'desc']) f(k).value = p[k];
+  if (copy) { f('length').value = ''; f('cost').value = ''; }
+  $('formTitle').textContent = editing ? 'Edit ' + p.name : copy ? 'Copy of ' + p.name : 'Add new hair';
+  $('saveHair').textContent = editing ? 'Save changes' : 'Add to shop';
+  $('categoryBox').hidden = !!editing;
+  document.querySelectorAll('.newOnly').forEach(x => { x.hidden = !!editing; x.querySelector('input').required = !editing; });
+  $('hairForm').hidden = false; $('openAdd').hidden = true;
+  drawPhotos(); drawVideo();
+  $('hairForm').scrollIntoView({ block: 'start' });
+  if (copy) f('length').focus({ preventScroll: true });
+}
+function closeForm() { $('hairForm').hidden = true; $('openAdd').hidden = false; photos = []; setVideo(null); }
+$('openAdd').onclick = () => openForm();
+$('closeForm').onclick = closeForm;
+
+function drawPhotos() {
+  $('photos').replaceChildren(...photos.map((x, i) => el('div', {}, el('img', { src: x.url || x.data, alt: 'Photo ' + (i + 1) }),
+    i ? el('button', { type: 'button', textContent: 'Make main', onclick: () => { photos.unshift(photos.splice(i, 1)[0]); drawPhotos(); } }) : el('span', { textContent: 'Main' }),
+    el('button', { type: 'button', textContent: 'Remove', onclick: () => { photos.splice(i, 1); drawPhotos(); } }))));
+  $('photo').parentNode.hidden = photos.length >= MAX_PHOTOS;
+}
 $('photo').onchange = async e => {
-  photo = null; $('preview').hidden = true;
-  if (!e.target.files[0]) return;
-  try { photo = await shrink(e.target.files[0]); $('preview').src = photo; $('preview').hidden = false; }
-  catch (err) { e.target.value = ''; note('That photo could not be opened. Try another one.', true); }
+  const files = [...e.target.files], room = MAX_PHOTOS - photos.length;
+  e.target.value = '';
+  if (files.length > room) note('You can add up to ' + MAX_PHOTOS + ' photos, so we took the first ' + room + '.', true);
+  for (const file of files.slice(0, room)) {
+    try { photos.push({ data: await shrink(file) }); drawPhotos(); }
+    catch (err) { note('One photo could not be opened. Try a screenshot of it.', true); }
+  }
 };
 /** Makes phone photos small enough to upload quickly, and always JPEG. */
 async function shrink(file) {
@@ -261,11 +324,81 @@ async function shrink(file) {
     return c.toDataURL('image/jpeg', 0.82);
   } finally { URL.revokeObjectURL(url); }
 }
-$('addForm').onsubmit = async e => {
+
+function setVideo(v) { if (video && video.preview) URL.revokeObjectURL(video.preview); video = v; drawVideo(); }
+function drawVideo() {
+  $('videoButton').firstChild.textContent = video ? 'Change the video' : 'Add a video';
+  $('videoLink').parentNode.hidden = !!video;
+  $('video').replaceChildren(...(video ? [
+    video.file ? el('video', { src: video.preview, controls: true, muted: true, playsInline: true }) : el('a', { href: video.url, target: '_blank', rel: 'noopener', textContent: 'Watch the video in your shop' }),
+    el('button', { type: 'button', style: 'margin-top:8px', textContent: 'Remove video', onclick: () => setVideo(null) })] : []));
+}
+$('videoFile').onchange = e => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (file) setVideo({ file, preview: URL.createObjectURL(file) });
+};
+
+/** Phone videos are huge, so big ones are played once and recorded again smaller: 30 seconds at most, without sound. */
+async function smallVideo(file, say) {
+  if (file.size <= 6 * MB) return file;
+  const tooBig = new Error('This phone cannot make that video smaller. Trim it to about 10 seconds, or paste a link instead.');
+  const type = window.MediaRecorder && HTMLCanvasElement.prototype.captureStream && ['video/mp4;codecs=avc1.42E01E', 'video/mp4', 'video/webm;codecs=vp8', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t));
+  const asIs = () => { if (file.size <= 15 * MB) return file; throw tooBig; };
+  if (!type) return asIs();
+  const url = URL.createObjectURL(file), v = el('video', { muted: true, playsInline: true, preload: 'auto' });
+  let timer, stream;
+  try {
+    await new Promise((ok, no) => { v.onloadeddata = ok; v.onerror = no; setTimeout(no, 20000); v.src = url; v.load(); });
+    const scale = Math.min(1, 960 / Math.max(v.videoWidth, v.videoHeight)), even = n => Math.max(2, Math.round(n * scale / 2) * 2);
+    const c = el('canvas', { width: even(v.videoWidth), height: even(v.videoHeight) }), x = c.getContext('2d');
+    x.drawImage(v, 0, 0, c.width, c.height);
+    stream = c.captureStream(30);
+    const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 2000000 }), parts = [];
+    rec.ondataavailable = e => { if (e.data.size) parts.push(e.data); };
+    const finished = new Promise((ok, no) => { rec.onstop = ok; rec.onerror = no; });
+    const length = Math.min(v.duration || 30, 30), began = Date.now();
+    rec.start(1000);
+    await v.play();
+    await new Promise((ok, no) => {
+      timer = setInterval(() => {
+        x.drawImage(v, 0, 0, c.width, c.height);
+        say('Making the video smaller, ' + Math.min(99, Math.round(v.currentTime / length * 100)) + '%');
+        if (v.ended || v.currentTime >= length) ok();
+        else if (Date.now() - began > 120000) no();
+      }, 33);
+    });
+    clearInterval(timer); rec.stop(); await finished;
+    const small = new Blob(parts, { type: type.split(';')[0] });
+    return small.size > 20000 && small.size < 15 * MB ? small : asIs();
+  } catch (e) { return asIs(); }
+  finally { clearInterval(timer); v.pause(); v.removeAttribute('src'); if (stream) stream.getTracks().forEach(t => t.stop()); URL.revokeObjectURL(url); }
+}
+const base64 = blob => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1]); r.onerror = no; r.readAsDataURL(blob); });
+
+$('hairForm').onsubmit = async e => {
   e.preventDefault();
-  if (!photo) return note('Add a photo first.', true);
-  const p = Object.fromEntries(new FormData(e.target)); p.photo = photo.split(',')[1]; p.key = addKey;
-  if (await act($('saveAdd'), 'Added to your shop', 'addProduct', p)) closeAdd();
+  if (!photos.length) return note('Add a photo first.', true);
+  const link = $('videoLink').value.trim(), b = $('saveHair'), label = b.textContent;
+  if (!video && link && !link.startsWith('https://')) return note('The video link must start with https://', true);
+  const p = Object.fromEntries(new FormData(e.target));
+  const inputs = [...e.target.querySelectorAll('button, input, select, textarea')];
+  inputs.forEach(x => { x.disabled = true; });
+  let saved = false;
+  try {
+    if (video && video.file) {
+      const say = t => { b.textContent = t; };
+      say('Preparing the video…');
+      const small = await smallVideo(video.file, say);
+      say('Uploading the video (' + Math.max(1, Math.round(small.size / MB)) + ' MB). Keep this page open.');
+      setVideo({ url: (await api('uploadVideo', await base64(small))).url }); // Kept, so trying again does not upload it twice
+    }
+    b.textContent = label;
+    Object.assign(p, { id: editing ? editing.id : '', key: formKey, video: video ? video.url : link, photos: photos.map(x => x.url ? { url: x.url } : { data: x.data.split(',')[1] }) });
+    saved = await act(b, editing ? 'Changes saved' : 'Added to your shop', 'saveHair', p);
+  } catch (err) { note(err.message, true); }
+  finally { inputs.forEach(x => { x.disabled = false; }); b.textContent = label; }
+  if (saved) closeForm();
 };
 
 if (pin) open(true).catch(e => { $('pinError').textContent = e.message; });
