@@ -347,7 +347,7 @@ let bagError = '';
 function remember(id, phone) { orders = [{ id, phone }, ...orders.filter(o => o.id !== id)].slice(0, 5); store.set('orders', orders); }
 function orderPage(id) {
   const saved = orders.find(o => o.id === id);
-  if (!saved) { location.replace('#/track'); return []; }
+  if (!saved) { location.replace('#/track/' + encodeURIComponent(id || '')); return []; }
   const box = el('div', { className: 'wrap narrow page' }), error = el('p', { className: 'error', attrs: { role: 'alert' } });
   const refresh = async () => { try { order = await api('trackOrder', id, saved.phone); draw(); } catch (e) { if (order && order.id === id) error.textContent = e.message; else box.replaceChildren(el('h1', { tabIndex: -1, textContent: 'We could not open your order' }), el('p', { className: 'error', textContent: e.message }), el('button', { className: 'main wide', textContent: 'Try again', onclick: refresh })); } };
   orderPage.refresh = refresh;
@@ -401,14 +401,14 @@ async function shrink(file) {
 }
 
 // ---------- track and questions ----------
-function trackPage() {
+function trackPage(wanted) {
   const error = el('p', { className: 'error', attrs: { role: 'alert' } }), go = el('button', { className: 'main wide', textContent: 'Track order' });
   const form = el('form', { onsubmit: async e => {
     e.preventDefault(); const f = Object.fromEntries(new FormData(form));
     go.disabled = true; go.textContent = 'Looking…'; error.textContent = '';
     try { order = await api('trackOrder', f.id, f.phone); remember(order.id, f.phone); location.hash = '#/order/' + order.id; }
     catch (err) { error.textContent = err.message; go.disabled = false; go.textContent = 'Track order'; }
-  } }, el('label', {}, 'Order number', el('input', { className: 'field', name: 'id', required: true, maxLength: 30, placeholder: 'LS-261226-143005', autocapitalize: 'characters', autocomplete: 'off' })), el('label', {}, 'Phone number on the order', el('input', { className: 'field', name: 'phone', type: 'tel', required: true, maxLength: 20, value: me.phone || '' })), error, go);
+  } }, el('label', {}, 'Order number', el('input', { className: 'field', name: 'id', value: wanted || '', required: true, maxLength: 30, placeholder: 'LS-261226-143005', autocapitalize: 'characters', autocomplete: 'off' })), el('label', {}, 'Phone number on the order', el('input', { className: 'field', name: 'phone', type: 'tel', required: true, maxLength: 20, value: me.phone || '' })), error, go);
   return [el('div', { className: 'wrap narrow page' }, el('h1', { tabIndex: -1, textContent: 'Track your order' }),
     ...(orders.length ? [el('h2', { textContent: 'On this phone' }), ...orders.map(o => el('div', { className: 'mine' }, el('a', { href: '#/order/' + o.id, textContent: o.id }), el('button', { className: 'text', style: 'padding:0;min-height:0', textContent: 'Remove', attrs: { 'aria-label': 'Remove ' + o.id + ' from this phone' }, onclick: () => { orders = orders.filter(x => x.id !== o.id); store.set('orders', orders); show(false); } }))), el('h2', { textContent: 'Find another order' })] : []), form)];
 }
@@ -425,7 +425,7 @@ function show(moved = true) {
   if (!shop) { $('view').replaceChildren(...messagePage('The shop did not open', failed, el('button', { className: 'main', textContent: 'Try again', onclick: start }))); return; }
   $('shopName').textContent = shop.name; drawBagCount();
   $('foot').replaceChildren(shop.name + '. ', el('a', { href: wa('Hi'), target: '_blank', rel: 'noopener', textContent: 'Message us on WhatsApp' }));
-  const pages = { hair: () => hairPage(decodeURIComponent(id || '')), bag: bagPage, order: () => orderPage(id), track: trackPage, questions: questionsPage };
+  const pages = { hair: () => hairPage(decodeURIComponent(id || '')), bag: bagPage, order: () => orderPage(id), track: () => trackPage(decodeURIComponent(id || '')), questions: questionsPage };
   $('view').replaceChildren(...(pages[page] || shopPage)());
   document.querySelectorAll('.top nav a').forEach(a => a.hash === '#/' + page ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   const h = document.querySelector('h1');
